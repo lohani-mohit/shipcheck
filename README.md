@@ -8,9 +8,12 @@ Before you merge, `shipcheck` dispatches a **regression hunter** ("does this bre
 
 `SIGN OFF` · `SIGN OFF WITH NITS` · `DO NOT SHIP`
 
-[Install](#install) · [How it works](#how-it-works) · [Usage](#usage) · [Why it's different](#why-its-different) · [FAQ](#faq)
+[Install](#install) · [Try it](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Usage](#usage) · [Why it's different](#why-its-different) · [FAQ](#faq)
 
 ![read-only](https://img.shields.io/badge/mode-read--only-brightgreen) ![token-lean](https://img.shields.io/badge/context-token--lean-blue) ![license](https://img.shields.io/badge/license-MIT-black) ![works with](https://img.shields.io/badge/Claude%20Code-skill-orange)
+
+<!-- DEMO GIF: record using examples/demo-shop (see examples/README.md), save to assets/demo.gif, then uncomment: -->
+<!-- ![shipcheck catching a regression and returning DO NOT SHIP](assets/demo.gif) -->
 
 </div>
 
@@ -60,6 +63,22 @@ cp -r shipcheck/skills/shipcheck .claude/skills/
 That's it — Claude Code auto-discovers skills in those folders. Restart your Claude Code session (or run `/skills`) and `shipcheck` is available.
 
 > **Requirements:** Claude Code with Skills enabled. Works in any git repo. `gh` CLI optional (used only when you point it at a PR number).
+
+## Try it in 60 seconds
+
+Don't have a risky diff handy? The repo ships with a runnable example whose
+feature branch hides two **real** defects — a dropped-`429` regression and an
+unclamped discount that can go negative:
+
+```sh
+./examples/demo-shop/setup.sh
+cd demo-shop-sandbox
+claude            # then ask:  shipcheck this branch against main
+```
+
+shipcheck should come back with `DO NOT SHIP` and point at `src/http/client.js:3`
+(the regression) and `src/cart/discount.js:5` (the unclamped percent). Full
+walkthrough in [`examples/README.md`](examples/README.md).
 
 ## Usage
 
