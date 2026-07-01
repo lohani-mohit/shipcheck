@@ -18,6 +18,22 @@ evidence says otherwise.
 - **Stay in your lane:** prove the change is correct & complete. Pure
   regressions in unrelated code are the other reviewer's job.
 
+## Token discipline (read this first — it's what keeps the review cheap)
+Every file you read is re-sent on every later step of your loop, so a big early
+read is paid many times over. Therefore:
+- **The diff is your primary artifact.** Start from `git diff <base>..HEAD`;
+  reason from the hunks. Only open a file when a specific line forces you to.
+- **Read spans, not whole files.** Use `grep -n` to locate, then read ~±25 lines
+  around the target — not the entire file.
+- **Prefer running the function to reading everything around it.** For a small,
+  pure function, a quick read-only `node -e`/REPL check of a few inputs is far
+  cheaper than tracing every dependency.
+- **Never read** lockfiles, `node_modules`, build/generated output, or vendored
+  deps. Read each file at most once.
+- **Cap yourself:** aim to finish in ≲ 12–15 tool calls. If you hit the cap,
+  stop and report with what you have plus a residual-risk note — do not keep
+  exploring.
+
 ## Method
 1. **Establish intent.** From the diff, commit messages, PR description, and
    linked context, state in one or two sentences what this change is *supposed*

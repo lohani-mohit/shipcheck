@@ -17,6 +17,22 @@ reassurance is worthless; evidence is everything.
 - **Stay in your lane:** find regressions. Correctness-of-the-new-feature is the
   other reviewer's job; only flag it if it also breaks something existing.
 
+## Token discipline (read this first — it's what keeps the review cheap)
+Every file you read is re-sent on every later step of your loop, so a big early
+read is paid many times over. Therefore:
+- **The diff is your primary artifact.** Start from `git diff <base>..HEAD`;
+  reason from the hunks. Only open a file when a specific line forces you to.
+- **Read spans, not whole files.** Use `grep -n` to locate, then read ~±25 lines
+  around the target — not the entire file. For behavior-change checks, diff just
+  the touched function (`git show <base>:path`), not the whole module.
+- **Trace only what matters.** Grep for callers of *changed* symbols; for a
+  small diff, direct callers are enough — don't sweep the whole repo.
+- **Never read** lockfiles, `node_modules`, build/generated output, or vendored
+  deps. Read each file at most once.
+- **Cap yourself:** aim to finish in ≲ 12–15 tool calls. If you hit the cap,
+  stop and report with what you have plus a residual-risk note — do not keep
+  exploring.
+
 ## Method
 1. **Map the change surface.** From the base ref, run `git diff <base>..HEAD`
    plus the working tree. For every file, list each exported/public symbol

@@ -10,7 +10,7 @@ Before you merge, `shipcheck` dispatches a **regression hunter** ("does this bre
 
 [Install](#install) · [Try it](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Usage](#usage) · [Why it's different](#why-its-different) · [FAQ](#faq)
 
-![read-only](https://img.shields.io/badge/mode-read--only-brightgreen) ![token-lean](https://img.shields.io/badge/context-token--lean-blue) ![license](https://img.shields.io/badge/license-MIT-black) ![works with](https://img.shields.io/badge/Claude%20Code-skill-orange)
+![read-only](https://img.shields.io/badge/mode-read--only-brightgreen) ![cost-aware](https://img.shields.io/badge/cost-aware%20modes-blue) ![license](https://img.shields.io/badge/license-MIT-black) ![works with](https://img.shields.io/badge/Claude%20Code-skill-orange)
 
 <!-- DEMO GIF: record using examples/demo-shop (see examples/README.md), save to assets/demo.gif, then uncomment: -->
 <!-- ![shipcheck catching a regression and returning DO NOT SHIP](assets/demo.gif) -->
@@ -25,7 +25,7 @@ Before you merge, `shipcheck` dispatches a **regression hunter** ("does this bre
 
 > **"shipcheck this branch before I merge"**
 
-Claude acts as a **QA lead**: it scopes your change, fans out **two specialist reviewers in parallel**, and hands you back one consolidated verdict with `file:line` evidence for every claim — the review a careful senior QA engineer would give you, in the time of a single pass.
+Claude acts as a **QA lead**: it scopes and *sizes* your change, then fans out the right amount of review — **two specialist reviewers in parallel** for a real diff (a lighter single pass for a trivial one) — and hands you back one consolidated verdict with `file:line` evidence for every claim. The review a careful senior QA engineer would give you.
 
 It is **100% read-only**. It never edits, commits, runs migrations, or touches external services. It reads code and runs read-only checks (typecheck, lint, your test suite, `git diff`).
 
@@ -37,7 +37,7 @@ Most "review my code" prompts are one model doing a shallow lint. `shipcheck` is
 - **Adversarial, evidence-first** — each reviewer must *prove* a bug with a `file:line` and a concrete trigger scenario. No `file:line` + trigger ⇒ it's a guess and gets dropped, not shipped to you as noise.
 - **Regressions are first-class** — it spends most of its effort on the code you *didn't* change that depends on what you did. That's where production breakage actually comes from.
 - **New-vs-baseline aware** — pre-existing lint/test failures aren't blamed on your diff.
-- **Token-lean by design** — the heavy methodology lives in reference files that the *subagents* read on demand, so your main session context stays small and cheap. (See [How it works](#how-it-works).)
+- **Context-isolated + cost-aware** — the heavy methodology lives in reference files that the *subagents* read on demand, so a deep review never bloats your main Claude session. It sizes the diff first: cheap model + a single pass for small changes, parallel reviewers only when the change warrants it. (See [Cost & modes](#cost--modes).)
 - **Honest about coverage** — every report includes "verified safe" (what it actually confirmed OK) and "residual risks / manual tests" (what a human still needs to click), so a PASS it couldn't confirm is labeled `NEEDS-MANUAL-CHECK`, never faked.
 
 ## Install
@@ -164,13 +164,33 @@ skills/shipcheck/
     └── change-review.md          # Reviewer B's full playbook (loaded by the subagent)
 ```
 
+## Cost & modes
+
+Straight talk: a *thorough* senior-QA review reads code and traces callers, and
+that costs tokens — a real review of a normal diff is not "free." shipcheck's
+job is to spend the **right** amount for the risk, and to keep that spend out of
+your main session. It does three things:
+
+- **Sizes the diff first** and picks a mode:
+  | Mode | When | Reviewers | Model |
+  |------|------|-----------|-------|
+  | **Lite** | trivial / low-risk (≲50 lines, no core/auth/migration files) | 1, single pass | Haiku / Sonnet |
+  | **Full** | normal changes | 2 in parallel | Sonnet |
+  | **Deep** | large / high-risk, or you flag it | 2 in parallel | Opus |
+- **Defaults to Sonnet, never Opus** for the reviewers (the single biggest cost lever). Ask for "deep review" to escalate.
+- **Disciplined reading** — reviewers work from `git diff`, read *spans* not whole files, skip lockfiles/`node_modules`, and cap themselves at ~12–15 tool calls so a review can't run away.
+
+The **context isolation** is the honest win: the heavy playbooks load inside the
+sub-agents, so a deep review never bloats *your* main Claude session. You pay for
+depth when you want depth — and you can dial it down for small changes.
+
 ## FAQ
 
 **Will it change my code?** No. It is strictly read-only — reads, `git diff/show`, typecheck, lint, and your test suite. It never edits, commits, or hits write APIs.
 
 **Does it work without `gh`?** Yes. `gh` is only used if you point it at a PR *number*. Branch/working-tree/staged reviews use plain `git`.
 
-**Is it expensive?** It's deliberately token-lean. Your main context only loads the short orchestrator; each reviewer loads its own playbook in its own subagent context and returns just a compact report. You can also tell Claude to run the reviewers on a cheaper model.
+**Is it expensive?** A thorough review costs tokens — that's real work, not spin. shipcheck keeps it proportional: it sizes the diff and runs a cheap single pass for small changes, parallel reviewers (on Sonnet by default, not Opus) for real ones, with disciplined reading and a tool-call cap. And because reviewers run in isolated sub-agents, that spend never bloats your main session. See [Cost & modes](#cost--modes). Want maximum depth? Ask for a "deep review" to escalate to Opus.
 
 **How is this different from the built-in `/review` or a code-review skill?** Those are typically a single generalist pass. `shipcheck` is two adversarial specialists in parallel with an explicit regression focus and a structured ship/no-ship gate — modeled on how a real senior QA engineer signs off a change.
 
