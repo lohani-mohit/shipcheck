@@ -45,20 +45,6 @@ Findings (Medium/Low)
   ...
 ```
 
-## Recording the README GIF from this example
-
-```sh
-# 1. Build the sandbox
-./examples/demo-shop/setup.sh && cd demo-shop-sandbox
-
-# 2. Start a screen recording (macOS): Cmd+Shift+5 → record the terminal window
-# 3. Run it:
-claude            # ask: shipcheck this branch against main
-# 4. Stop recording, then convert the clip to a small, looping gif:
-#    (gifski gives the best quality; ffmpeg works too)
-gifski --fps 12 --width 900 -o assets/demo.gif recording.mov
-#    ffmpeg alt:
-#    ffmpeg -i recording.mov -vf "fps=12,scale=900:-1" assets/demo.gif
-```
-
-Drop the result at `assets/demo.gif` and it will render at the top of the main README.
+A full real verdict from this example is saved in
+[`EXAMPLE_VERDICT.md`](demo-shop/EXAMPLE_VERDICT.md) — it's the DO NOT SHIP the
+demo GIF at the top of the main README shows.

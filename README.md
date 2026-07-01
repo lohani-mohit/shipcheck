@@ -12,8 +12,7 @@ Before you merge, `shipcheck` dispatches a **regression hunter** ("does this bre
 
 ![read-only](https://img.shields.io/badge/mode-read--only-brightgreen) ![cost-aware](https://img.shields.io/badge/cost-aware%20modes-blue) ![license](https://img.shields.io/badge/license-MIT-black) ![works with](https://img.shields.io/badge/Claude%20Code-skill-orange)
 
-<!-- DEMO GIF: record using examples/demo-shop (see examples/README.md), save to assets/demo.gif, then uncomment: -->
-<!-- ![shipcheck catching a regression and returning DO NOT SHIP](assets/demo.gif) -->
+![shipcheck catching a dropped-429 regression and returning DO NOT SHIP](assets/demo.gif)
 
 </div>
 
