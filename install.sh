@@ -22,8 +22,13 @@ else
 fi
 
 mkdir -p "$DEST"
+# keep your own team/repo context across reinstalls
+LOCAL_CTX="$DEST/shipcheck/references/local-context.md"
+TMP_CTX=""
+if [ -f "$LOCAL_CTX" ]; then TMP_CTX="$(mktemp)"; cp "$LOCAL_CTX" "$TMP_CTX"; fi
 rm -rf "$DEST/shipcheck"
 cp -r "$SRC_DIR" "$DEST/shipcheck"
+if [ -n "$TMP_CTX" ]; then mv "$TMP_CTX" "$LOCAL_CTX"; echo "   (kept your references/local-context.md)"; fi
 
 echo "✅ Installed shipcheck — scope: $SCOPE"
 echo "   → $DEST/shipcheck"

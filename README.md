@@ -37,6 +37,10 @@ Most "review my code" prompts are one model doing a shallow lint. `shipcheck` is
 - **Regressions are first-class** — it spends most of its effort on the code you *didn't* change that depends on what you did. That's where production breakage actually comes from.
 - **New-vs-baseline aware** — pre-existing lint/test failures aren't blamed on your diff.
 - **Context-isolated + cost-aware** — the heavy methodology lives in reference files that the *subagents* read on demand, so a deep review never bloats your main Claude session. It sizes the diff first: cheap model + a single pass for small changes, parallel reviewers only when the change warrants it. (See [Cost & modes](#cost--modes).)
+- **Checked against the ticket** — pulls the linked ticket's acceptance criteria and reports each as `MET / NOT MET / NOT CONFIRMED`; flags what the diff added that nobody asked for (without blocking on it).
+- **Backward-compat is a verdict line** — every review answers "does this break existing callers, already-shipped app versions, stored data, or links in the wild?"
+- **Domain checklists on demand** — UI-vs-design, payments, auth, i18n, tracking, API contracts, data evidence. Reviewers load only the sections your diff touches.
+- **Ships a post-deploy plan** — for changes that emit events or touch a live funnel: what to watch, expected vs baseline, and the rollback trigger.
 - **Honest about coverage** — every report includes "verified safe" (what it actually confirmed OK) and "residual risks / manual tests" (what a human still needs to click), so a PASS it couldn't confirm is labeled `NEEDS-MANUAL-CHECK`, never faked.
 
 ## Install
@@ -96,6 +100,8 @@ Or point it at a specific base / files:
 ```
 shipcheck the staged changes against origin/develop
 shipcheck src/auth/ — focus on the token-refresh change
+shipcheck against ABC-123's acceptance criteria
+deep shipcheck — is this backward compatible?
 ```
 
 ### What you get back
@@ -116,9 +122,15 @@ Verified safe
   • formatPrice() byte-identical to base across all branches.
   • All 7 callers of parseConfig() updated to pass the new `strict` arg.
 
-Residual risks / recommended manual tests
+Acceptance criteria
+  1. Retries on 5xx .................. MET  (src/http/client.ts:88)
+  2. Surface rate-limit errors in UI ... NOT CONFIRMED — manual step below
+
+Backward compatible?  No — poller callers relied on 429 retry.
+
+Residual risks / manual test matrix
   • Could not exercise the OAuth redirect end-to-end — manually confirm login
-    still completes against the staging IdP.
+    still completes against the staging IdP (desktop + mobile).
 ```
 
 ## How it works
@@ -160,7 +172,25 @@ skills/shipcheck/
 ├── SKILL.md                      # lean orchestrator (the only thing your main context loads)
 └── references/
     ├── regression-hunt.md        # Reviewer A's full playbook (loaded by the subagent)
-    └── change-review.md          # Reviewer B's full playbook (loaded by the subagent)
+    ├── change-review.md          # Reviewer B's full playbook (loaded by the subagent)
+    ├── domain-checklists.md      # UI / PAYMENTS / AUTH / I18N / TRACKING / API-CONTRACT / DATA-EVIDENCE — sections loaded only when relevant
+    └── local-context.md          # optional, yours, gitignored — see below
+```
+
+### Teach it your team (optional `local-context.md`)
+
+Create `~/.claude/skills/shipcheck/references/local-context.md` with a few
+bullet lines about your world — base branch, ticket prefix, sibling flows that
+must not regress, experiment/flag system, preview URLs, locales/regions to walk,
+analytics destinations, past incidents. shipcheck reads it once and hands the
+relevant lines to reviewers. It's gitignored and `install.sh` keeps it across
+reinstalls.
+
+```md
+- Base branch: origin/develop. Tickets: Linear `ABC-123`.
+- Sibling flows that must stay identical: checkout v1, checkout v2, promo.
+- Regions to test: US, UK, DE, IN (tax vs no-tax).
+- Mobile apps consume /api/install — response shape changes are breaking.
 ```
 
 ## Cost & modes

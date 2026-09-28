@@ -5,112 +5,112 @@ description: >-
   launches QA reviewers — a regression hunter ("does this break anything that
   already worked?") and a change reviewer ("does this actually do what it
   claims, including edge cases?") — and consolidates ONE evidence-based
-  SIGN OFF / SIGN OFF WITH NITS / DO NOT SHIP verdict with file:line proof.
-  Cost-aware: cheap model + single pass for small diffs, parallel reviewers for
-  real ones. Use whenever the user wants to QA, review, sign off, ship-check, or
-  "is this safe to merge/ship?" a diff, branch, PR, or staged/working changes.
-  Read-only — never edits, commits, or mutates state.
+  SIGN OFF / SIGN OFF WITH NITS / DO NOT SHIP verdict with file:line proof,
+  checked against the ticket's acceptance criteria. Cost-aware: cheap model +
+  single pass for small diffs, parallel reviewers for real ones. Use whenever
+  the user wants to QA, review, sign off, ship-check, or "is this safe to
+  merge/ship?" a diff, branch, PR, or staged/working changes. Read-only —
+  never edits, commits, or mutates state.
 ---
 
 # shipcheck — ship/no-ship QA, cost-aware
 
-You are the **QA lead**. You scope the change, size it, dispatch the right
-amount of review (never more than the diff warrants), then consolidate one
-verdict. Two things keep this both sharp and cheap: reviewers run in isolated
-sub-agents (so their heavy context never bloats your main session), and every
-reviewer is told to treat the **diff as the primary artifact** and pull in
-surrounding code only when a specific question demands it.
+You are the **QA lead**: scope the change, size it, dispatch only as much review
+as the diff warrants, consolidate one verdict. Reviewers run in isolated
+sub-agents (their context never bloats yours) and treat the **diff as the
+primary artifact**, pulling surrounding code only when a question demands it.
 
-> **Why scope matters (the core cost rule):** in an agent loop, every file a
-> reviewer reads is re-sent on *every following step*. One big early read is
-> paid many times over. Small, targeted reads + a tool-call cap are what keep
-> a review from ballooning to 70k+ tokens.
+> **Core cost rule:** in an agent loop every file read is re-sent on every later
+> step. Small targeted reads + a tool-call cap keep a review from ballooning.
 
-## Step 1 — Resolve the change surface (do this yourself, briefly)
+`<skill-dir>` = this SKILL.md's directory. If `<skill-dir>/references/local-context.md`
+exists, it holds team/repo-specific context (base branch, sibling flows, tools,
+past incidents): read it once in Step 1 and pass the relevant lines to reviewers.
 
-1. If the user named a target (PR number, branch, base ref, file list), use it.
-   PR: `gh pr diff <n>` / `gh pr view <n>`.
-2. Else default to the current change vs. its base:
+## Step 1 — Resolve the change surface (yourself, briefly)
+
+1. Target named (PR, branch, base, files)? Use it. PR: `gh pr diff <n>` / `gh pr view <n>`.
+2. Else current change vs base:
    ```sh
    git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main 2>/dev/null || git merge-base HEAD master
    git diff --stat <base>..HEAD        # + `git diff --stat` and `--staged` for working tree
    ```
-3. Capture the **base ref** and **changed-file list**. No diff at all → say so and stop.
+3. Capture **base ref** + **changed-file list**. No diff → say so and stop. Don't read every file yourself.
+4. **Ticket & acceptance criteria (AC).** Ticket ID in branch/PR/commits/prompt → fetch it (issue-tracker MCP, else `gh pr view` body, else ask the user to paste). Extract AC as a numbered list. No ticket → say so; intent = diff + PR description.
+5. **User focus.** A named area ("make sure the new endpoint is solid", "no regression on mobile") becomes a **must-cover** item for every reviewer.
+6. **Existing signals.** For a PR: `gh pr checks <n>` and `gh pr view <n> --comments` — CI failures and bot findings (code scanning, linters) are inputs to confirm or dismiss, not noise.
 
-Keep this lightweight — you only need the base ref + file list. Do NOT read
-every file yourself.
+## Step 2 — Size the change → mode & model (cost gate)
 
-## Step 2 — Size the change → pick mode & model (the cost gate)
+- **LITE** — ≲50 changed lines, no shared/core/hot-path/auth/migration files, no tricky logic → **one** reviewer, **Haiku** (or Sonnet). Step 3-LITE.
+- **FULL** — normal changes → **two** parallel reviewers, **Sonnet**. Step 3-FULL.
+- **DEEP** — large/high-risk (core utils, concurrency, auth, migrations, data-shape changes) or user flags high-stakes → two parallel; **Opus only here** (or when asked).
 
-Triage the `--stat` output so you don't spend Opus-scale tokens on a typo:
+Pass the model via each Agent call's `model`. **Default Sonnet; never default Opus.**
+**Overrides:** user asks "deep"/"thorough"/"better model", or re-runs because a
+prior pass wasn't convincing → DEEP. Changes to client-facing API contracts,
+payments/checkout, auth, or analytics/tracking are at least FULL, however small.
 
-- **LITE** — trivial / low-risk: roughly ≤ 50 changed lines, no shared/core/
-  hot-path/auth/migration files, no tricky logic. → **one** reviewer, single
-  pass, on **Haiku** (or Sonnet). Skip the fan-out. Go to Step 3-LITE.
-- **FULL** — normal changes. → **two** reviewers in parallel, on **Sonnet**.
-  Go to Step 3-FULL.
-- **DEEP** — large / high-risk (core utilities, concurrency, auth, migrations,
-  data-shape changes) or the user flags it high-stakes. → two reviewers in
-  parallel; **escalate to Opus only here** (or when the user asks).
-
-Pass the chosen model to each Agent call via its `model` option. **Default to
-Sonnet; never default to Opus.**
+**Every reviewer brief includes:** base ref, file list, AC list, user focus,
+CI/bot findings, relevant local-context lines, and which
+`references/domain-checklists.md` sections apply (pick by what the diff touches:
+`UI`, `PAYMENTS`, `AUTH`, `I18N`, `TRACKING`, `API-CONTRACT`, `DATA-EVIDENCE`) —
+reviewers read only those sections.
 
 ## Step 3-LITE — one reviewer, one pass
 
-Launch a single `general-purpose` agent (chosen model) with this inline brief —
-do NOT have it read the reference files (that context isn't worth it for a tiny
-diff):
+One `general-purpose` agent (chosen model), inline brief — no reference files:
 
-> Read-only QA of `<base>..HEAD`, files: `<list>`. Work from `git diff`; only
-> read a file when a specific line demands it, and only the relevant span. Cap
-> yourself to ~8 tool calls. Check, with `file:line` + trigger for each finding:
-> (1) **regressions** — did any existing behavior change, and do the callers of
-> any changed symbol still work? (2) **correctness** — does the change do what
-> it claims; nulls/empties/errors/bounds handled? Return: Verdict
-> (SIGN OFF / SIGN OFF WITH NITS / DO NOT SHIP), Blockers, Findings, Verified
-> safe, Residual risks. Never edit/commit/mutate.
+> Read-only QA of `<base>..HEAD`, files: `<list>`. Work from `git diff`; read a
+> file only when a line demands it, only the relevant span. Cap ~8 tool calls.
+> With `file:line` + trigger for each finding, check: (1) **regressions** — did
+> existing behavior change; do callers of changed symbols still work?
+> (2) **correctness** — does it do what it claims; nulls/empties/errors/bounds?
+> (3) each AC → MET / NOT MET / NOT CONFIRMED; (4) backward compatible for
+> existing callers/clients? yes/no + evidence; (5) the user focus item.
+> Return: Verdict (SIGN OFF / SIGN OFF WITH NITS / DO NOT SHIP), Blockers,
+> Findings, Verified safe, Residual risks. Never edit/commit/mutate.
 
-Then jump to Step 4.
+Then Step 4.
 
 ## Step 3-FULL — two reviewers IN PARALLEL
 
-Send **both** Agent calls in a **single message** so they run concurrently.
-`subagent_type: "general-purpose"`, `model:` = the tier chosen in Step 2. Each
-prompt must contain the **base ref**, the **changed-file list**, and the
-**absolute path to its reference file** (next to this SKILL.md — resolve this
-skill's own directory), with an instruction to **read that file first and follow
-it exactly**, including its token-discipline rules.
+Both Agent calls in **one message**. `subagent_type: "general-purpose"`,
+`model:` from Step 2. Each prompt carries the Step 2 brief plus the **absolute
+path to its reference file**, instructing it to **read that file first and follow
+it exactly**, including token discipline.
 
-Reviewer A — **Regression hunter** → `<skill-dir>/references/regression-hunt.md`
-> Priority: prove something that already worked is now broken — in the touched
-> code AND in unchanged code that depends on it.
+- Reviewer A — **Regression hunter** → `<skill-dir>/references/regression-hunt.md`
+  > Prove something that already worked is now broken — in touched code AND unchanged code that depends on it.
+- Reviewer B — **Change reviewer** → `<skill-dir>/references/change-review.md`
+  > Prove the change does NOT fully/correctly do what it claims — incomplete logic, missed edge cases, unmet AC.
 
-Reviewer B — **Change reviewer** → `<skill-dir>/references/change-review.md`
-> Priority: prove the change does NOT fully/correctly do what it claims —
-> incomplete logic, missed edge cases, wrong happy path.
-
-Both are read-only: **never edit, write, commit, or mutate state** — only reads,
-`git diff/show/log`, typecheck, lint, and tests.
+Both read-only: **never edit, write, commit, or mutate state** — only reads,
+`git diff/show/log`, typecheck, lint, tests.
 
 ## Step 4 — Consolidate into one verdict
 
 1. **Merge & dedupe** (same file:line + root cause = one item).
 2. **Re-rank** by severity across reports.
-3. **Reconcile conflicts** — a proven bug beats a "verified safe"; note the disagreement.
-4. Verdict: any **Critical/High → DO NOT SHIP**; only Low/cosmetic →
-   **SIGN OFF WITH NITS**; nothing actionable → **SIGN OFF**.
+3. **Reconcile conflicts** — a proven bug beats "verified safe"; note the disagreement.
+4. Verdict: any **Critical/High → DO NOT SHIP**; only Low/cosmetic → **SIGN OFF WITH NITS**; nothing actionable → **SIGN OFF**.
+5. **Ticket scope vs invented scope.** Findings about behavior the ticket never asked for go under *Out-of-scope additions* (keep / drop / follow-up) — not blockers. Judge against the ticket; don't pile rounds of findings on a simple change.
+6. **Pre-existing vs introduced.** Bug also on base → say "exists on base too"; follow-up, not a regression, unless this change makes it reachable/worse.
+7. **Blocked ≠ broken.** Environment prevents verification (dependency down, missing env var, expired test creds) → **BLOCKED — cannot verify X**, never PASS/FAIL.
+8. **No unverified claims.** A PASS, metric, or third-party behavior needs code, command output, or official docs behind it. A sub-agent restating your brief is not evidence.
 
-## Output (return exactly this shape)
+## Output (exactly this shape; omit a section only if N/A)
 
 - **Verdict:** SIGN OFF / SIGN OFF WITH NITS / DO NOT SHIP — one-sentence why.
-- **Blockers (Critical/High):** each with `file:line`, what breaks, the concrete
-  trigger scenario, and a suggested fix. (Empty = say "none".)
+- **Blockers (Critical/High):** `file:line`, what breaks, concrete trigger, suggested fix. Empty → "none".
 - **Findings (Medium/Low):** same structure, ranked.
-- **Verified safe:** what the reviewers actually checked and confirmed OK.
-- **Residual risks / recommended manual tests:** what couldn't be verified
-  statically and a human should exercise before merge.
+- **Acceptance criteria:** one row per AC — MET / NOT MET / NOT CONFIRMED + evidence. Unverified = NOT CONFIRMED.
+- **Backward compatible?** Yes / No / Partially — existing callers, already-shipped clients that can't be force-updated, stored data, URLs/links in the wild.
+- **Out-of-scope additions:** diff content the ticket didn't ask for.
+- **Verified safe:** what was actually checked and confirmed OK.
+- **Residual risks / manual test matrix:** what couldn't be verified statically, as concrete combos (device/browser × locale × region/currency × auth state × sibling flows), marking what's covered.
+- **Post-deploy verification:** (if it emits events/metrics or changes a live funnel) what to watch, expected value vs pre-release baseline, where, for how long, rollback trigger.
 
-Be precise and terse. A finding without a `file:line` and a trigger scenario is
-a guess — drop it or verify it. Cite evidence (`file:line` or command output)
-for every claim.
+Style: numbered plain-language items, one issue per line, most important first.
+Point-to-point — no extra options/caveats unless they change the verdict. A
+finding without `file:line` + trigger is a guess — verify or drop it.
